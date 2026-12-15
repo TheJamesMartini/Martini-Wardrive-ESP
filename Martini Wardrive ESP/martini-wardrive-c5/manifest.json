@@ -1,0 +1,13 @@
+{
+  "name": "Martini WardriveESP for the LilyGO T-Dongle C5",
+  "author": "Martini",
+  "chip": "ESP32-C5",
+  "boards": [
+    "LilyGO T-Dongle C5"
+  ],
+  "version": "1.7.12-martini.1",
+  "description": "WardriveESP 1.7.12 with a 160x80 dashboard (counts, channel activity), short alert flashes and a screen timeout. The LED is switched off. BOOT wakes the screen.",
+  "notes": "Hold BOOT while plugging in if the flasher can't connect. If the screen stays dark, send `board lilygo_t_dongle_c5` then `reboot`. App firmware updates install stock WardriveESP.",
+  "source": "https://github.com/TheJamesMartini/Martini-Wardrive-ESP",
+  "license": "MIT"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "Martini WardriveESP for StickS3 + Cardputer ADV",
+  "author": "Martini",
+  "chip": "ESP32-S3",
+  "boards": [
+    "M5Stack StickS3",
+    "M5Stack Cardputer ADV"
+  ],
+  "version": "1.7.12-martini.1",
+  "description": "WardriveESP 1.7.12 with a 240x135 dashboard (counts, channel activity), short alert flashes, screen timeout and a low-battery shutdown. Auto-detects the board.",
+  "notes": "Flashing replaces M5Launcher on a Cardputer ADV; for Launcher, install the app-only .bin from the source repo. App firmware updates install stock WardriveESP and remove the screen.",
+  "source": "https://github.com/TheJamesMartini/Martini-Wardrive-ESP",
+  "license": "MIT"
+}

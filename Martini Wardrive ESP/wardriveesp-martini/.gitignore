@@ -1,0 +1,7 @@
+build/
+build_c5/
+sdkconfig
+sdkconfig.c5
+sdkconfig.old
+dependencies.lock
+managed_components/
