@@ -1,0 +1,5 @@
+# ESP32 (original, e.g. the CYD's WROOM-32) builds: its instruction RAM is smaller than the newer chips', so the Wi-Fi
+# fast paths stay in flash instead of IRAM (a small cost on a scanner), and the CPU runs at full speed.
+# CONFIG_ESP_WIFI_IRAM_OPT is not set
+# CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

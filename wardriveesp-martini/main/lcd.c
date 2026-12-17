@@ -701,7 +701,11 @@ static void power_off(void) {
 #if SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
     esp_deep_sleep_enable_gpio_wakeup(1ULL << s_btn_prev, ESP_GPIO_WAKEUP_GPIO_LOW);
 #else
+#if CONFIG_IDF_TARGET_ESP32   // the original ESP32's EXT1 has no "any low": with one pin, "all low" is the same thing
+    esp_sleep_enable_ext1_wakeup(1ULL << s_btn_prev, ESP_EXT1_WAKEUP_ALL_LOW);
+#else
     esp_sleep_enable_ext1_wakeup(1ULL << s_btn_prev, ESP_EXT1_WAKEUP_ANY_LOW);
+#endif
 #endif
     esp_deep_sleep_start();
 }

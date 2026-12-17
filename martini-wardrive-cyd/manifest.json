@@ -1,0 +1,14 @@
+{
+  "name": "Martini WardriveESP for the CYD (ESP32 2.8\" touch)",
+  "author": "Martini",
+  "chip": "ESP32",
+  "boards": [
+    "CYD (ESP32-2432S028R)",
+    "ELEGOO 2.8\" ESP32 display (E32R28T)"
+  ],
+  "version": "1.7.12-martini.1",
+  "description": "WardriveESP 1.7.12 on the original ESP32 with a 320x240 touch dashboard (counts, channel activity), short alert flashes and a screen timeout. Tap to wake and turn pages.",
+  "notes": "Unofficial ESP32 port: stock WardriveESP doesn't target this chip. If the screen stays dark, send `board cyd` then `reboot`; if colors look inverted, `display invert`. App updates install stock firmware.",
+  "source": "https://github.com/TheJamesMartini/Martini-Wardrive-ESP",
+  "license": "MIT"
+}

@@ -55,7 +55,7 @@
 #include "driver/gpio.h"
 #include "esp_private/esp_gpio_reserve.h"
 #include "soc/uart_pins.h"
-#if CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32
 #include "driver/i2c_master.h"
 #include "driver/rmt_tx.h"
 #include "esp_random.h"
@@ -65,6 +65,7 @@
 #include "lcd.h"
 #include "stick.h"
 #include "dongle.h"
+#include "cyd.h"
 #include "apcount.h"
 #include "sdrun.h"
 #if SOC_MODEM_CLOCK_SUPPORTED
@@ -85,7 +86,7 @@ static const char *TAG = "WardriveESP";
 #define FW_VERSION     "1.7.12"
 // Shown by `info` and the boot log only. Never part of FW_VERSION: the apps compare versions number by number, so
 // "1.6.6-dev" would read as 1.6.0 and get offered the published firmware as an "update".
-#define FW_TAG         "+martini"   // Martini screens build: StickS3 / Cardputer ADV (stick.c), T-Dongle-C5 (dongle.c)
+#define FW_TAG         "+martini"   // Martini screens build: StickS3 / Cardputer ADV (stick.c), T-Dongle-C5 (dongle.c), CYD (cyd.c)
 #define NAME_PREFIX    "WardriveESP"
 
 // Wi-Fi radar (CSI, PROTOCOL.md "Wi-Fi radar (CSI)", experimental): ESP32-C5 and ESP32-C6 only for now. Every other
@@ -605,6 +606,7 @@ static void send_ap_line(const wifi_ap_record_t *ap) {
     lcd_note_ap(ap->bssid, ap->primary);
     stick_note_ap(ap->primary);
     dongle_note_ap(ap->primary);
+    cyd_note_ap(ap->primary);
     if (sdrun_active()) sd_note_ap(ap, ssid_len);
 }
 
@@ -641,6 +643,7 @@ static void send_caps_to(uint8_t sinks) {
         if (lcd_running()) snprintf(extra + strlen(extra), sizeof(extra) - strlen(extra), "disp=%s ", lcd_size());
         if (stick_running()) snprintf(extra + strlen(extra), sizeof(extra) - strlen(extra), "disp=%s ", stick_size());
         if (dongle_running()) snprintf(extra + strlen(extra), sizeof(extra) - strlen(extra), "disp=%s ", dongle_size());
+        if (cyd_running()) snprintf(extra + strlen(extra), sizeof(extra) - strlen(extra), "disp=%s ", cyd_size());
         if (sdrun_mounted()) {
             uint32_t total_mb, free_mb;
             sdrun_space(&total_mb, &free_mb);
@@ -689,6 +692,7 @@ static void send_bt_line(const bt_rec_t *r) {
               bt_addr_type_name(r->addr_type), r->rssi, name_hex, mfg, (unsigned)r->conn);
     stick_note_bt(r->mac);
     dongle_note_bt(r->mac);
+    cyd_note_bt(r->mac);
     s_bt_count++;
 }
 
@@ -1288,6 +1292,7 @@ static void cap_emit_ap(const uint8_t *b, const uint8_t *ssid, int ssid_len, int
     lcd_note_ap(b, (uint8_t)ch);
     stick_note_ap((uint8_t)ch);
     dongle_note_ap((uint8_t)ch);
+    cyd_note_ap((uint8_t)ch);
     char ssid_hex[2 * 32 + 1] = "";
     if (ssid_len > 0 && ssid_len <= 32) cap_hex(ssid_hex, ssid, (size_t)ssid_len);
     send_line("WD:AP ts=%lu bssid=%02X:%02X:%02X:%02X:%02X:%02X ssid_hex=%s rssi=%d ch=%d auth=%s hidden=%u",
@@ -2624,7 +2629,7 @@ typedef enum { BOARD_NONE = 0, BOARD_CRUMB, BOARD_GHOSTBOARD, BOARD_POLTERGEIST,
                BOARD_BISCUIT_PRO, BOARD_BISCUIT_ULTRA, BOARD_BISCUIT_DUAL, BOARD_KOKO_V8,
                BOARD_MINI_V3, BOARD_AWOK_DUAL_C5, BOARD_WS_C6_LCD147,
                BOARD_WS_C5_LCD147, BOARD_WS_S3_TOUCH35, BOARD_LILYGO_TDISPLAY_C5,
-               BOARD_M5STICKS3, BOARD_T_DONGLE_C5, BOARD_CARDPUTER_ADV } board_t;
+               BOARD_M5STICKS3, BOARD_T_DONGLE_C5, BOARD_CARDPUTER_ADV, BOARD_CYD } board_t;
 #define IS_STICK_BOARD(b) ((b) == BOARD_M5STICKS3 || (b) == BOARD_CARDPUTER_ADV)   // stick.c drives the screen
 typedef struct { const char *id, *name; int led_gpio, pixels; } board_def_t;
 static const board_def_t BOARDS[] = {
@@ -2658,9 +2663,12 @@ static const board_def_t BOARDS[] = {
     // ESP32-C5, no gauge, none of the boards above, with an ST7735 answering on MOSI 2 / CS 10 / DC 3 (dongle_probe).
     // Its APA102 LED is written dark at boot (dongle.c), not run as a ring.
     [BOARD_T_DONGLE_C5]   = { "lilygo_t_dongle_c5", "LilyGO T-Dongle-C5", -1, 0 },
+    // ESP32 (original) with the CYD's touch pen-down line idling high on GPIO 36 (cyd_probe): its 320x240 screen and
+    // touch run from cyd.c; its RGB LED is kept dark, not run as a ring.
     // ESP32-S3 with a TCA8418 keyboard controller acknowledging 0x34 on G8/G9 (stick_probe): same 240x135 screen code
     // as the StickS3, battery on G10. Runs under Launcher (bmorcelli), so it never takes a firmware update (ota_begin).
     [BOARD_CARDPUTER_ADV] = { "m5_cardputer_adv", "M5Stack Cardputer ADV", -1, 0 },
+    [BOARD_CYD]           = { "cyd", "CYD (ESP32 Cheap Yellow Display)", -1, 0 },
 };
 static board_t s_board = BOARD_NONE;
 static bool board_is_awok(void) { return s_board == BOARD_AWOK_DUAL_C5; }
@@ -2670,7 +2678,7 @@ static bool board_gps14(void) {   // GPS on GPIO 14 (GhostESP / Marauder configs
 static volatile int s_batt_pct = -1;    // state of charge, -1 = unknown
 static volatile int s_batt_mv = 0;
 
-#if CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32
 #define LED_MAX 6
 
 // ── LED ring: 800 kHz WS2812 (40 MHz ticks: one = 28 high / 20 low, zero = 10 / 38), GRB ──
@@ -2879,6 +2887,7 @@ static void led_start(int gpio, int pixels) {
         lcd_set_stealth(s_led_stealth);
         stick_set_stealth(s_led_stealth);
         dongle_set_stealth(s_led_stealth);
+        cyd_set_stealth(s_led_stealth);
         nvs_close(h);
     }
     rmt_tx_channel_config_t cc = led_channel_config(gpio);
@@ -2938,7 +2947,7 @@ __attribute__((unused)) static void on_touch(lcd_touch_ev_t ev) {
 
 // `led <event> [rrggbb] [seconds]`, `led bright <0-100>`, `led stealth on|off`, `led` alone for the state.
 static void cmd_led(const char *arg) {
-    if (!s_led_n && !lcd_running() && !stick_running() && !dongle_running()) { send_line("no LED ring on this board"); return; }   // a screen takes alerts too
+    if (!s_led_n && !lcd_running() && !stick_running() && !dongle_running() && !cyd_running()) { send_line("no LED ring on this board"); return; }   // a screen takes alerts too
     char ev[12] = "", a1[16] = "", a2[16] = "", a3[16] = "", a4[16] = "";
     sscanf(arg, "%11s %15s %15s %15s %15s", ev, a1, a2, a3, a4);
     if (!strcmp(ev, "alert")) {   // `led alert <pattern> <rrggbb> [seconds] [label]`: same as `led <pattern> ...`
@@ -2963,10 +2972,11 @@ static void cmd_led(const char *arg) {
         lcd_set_stealth(s_led_stealth);
         stick_set_stealth(s_led_stealth);
         dongle_set_stealth(s_led_stealth);
+        cyd_set_stealth(s_led_stealth);
         send_line("led stealth %s", s_led_stealth ? "on" : "off");
         return;
     }
-    if (!strcmp(ev, "off")) { s_led_fx = LED_IDLE; display_alert("", 0); lcd_alert("", 0, false, 0, false); stick_alert("", 0, false, 0, false); dongle_alert("", 0, false, 0, false); send_line("led idle"); return; }
+    if (!strcmp(ev, "off")) { s_led_fx = LED_IDLE; display_alert("", 0); lcd_alert("", 0, false, 0, false); stick_alert("", 0, false, 0, false); dongle_alert("", 0, false, 0, false); cyd_alert("", 0, false, 0, false); send_line("led idle"); return; }
     static const struct { const char *name; led_fx_t fx; uint32_t rgb, secs; } FX[] = {
         { "police", LED_POLICE, 0, 8 },           { "heartbeat", LED_HEARTBEAT, 0xFF4FA3, 6 },
         { "strobe", LED_STROBE, 0xFF3B30, 6 },    { "spin", LED_SPIN, 0x00C8FF, 6 },
@@ -2993,6 +3003,7 @@ static void cmd_led(const char *arg) {
         lcd_alert(k < 3 && next[k][0] ? next[k] : FX[i].name, secs * 1000, false, rgb, FX[i].fx == LED_POLICE);
         stick_alert(k < 3 && next[k][0] ? next[k] : FX[i].name, secs * 1000, false, rgb, FX[i].fx == LED_POLICE);
         dongle_alert(k < 3 && next[k][0] ? next[k] : FX[i].name, secs * 1000, false, rgb, FX[i].fx == LED_POLICE);
+        cyd_alert(k < 3 && next[k][0] ? next[k] : FX[i].name, secs * 1000, false, rgb, FX[i].fx == LED_POLICE);
         send_line("led %s %06lx %lus", FX[i].name, (unsigned long)rgb, (unsigned long)secs);
         return;
     }
@@ -3267,6 +3278,8 @@ static const board_t PICKABLE[] = {
     BOARD_GHOSTBOARD, BOARD_WS_C6_LCD147,
 #elif CONFIG_IDF_TARGET_ESP32S3
     BOARD_WS_S3_TOUCH35, BOARD_M5STICKS3, BOARD_CARDPUTER_ADV,
+#elif CONFIG_IDF_TARGET_ESP32
+    BOARD_CYD,
 #endif
     BOARD_NONE,
 };
@@ -3334,6 +3347,9 @@ static stick_model_t s_stick_model;   // StickS3 (PM1 on G47/G48) or Cardputer A
 #if CONFIG_IDF_TARGET_ESP32C5
 static bool s_has_dongle;   // the T-Dongle-C5: its pull-up pattern or ST7735 ID (dongle_probe), or picked by hand
 #endif
+#if CONFIG_IDF_TARGET_ESP32
+static bool s_has_cyd;   // the CYD: its touch pen-down line idles high (cyd_probe), or picked by hand
+#endif
 
 static board_t board_detect(void) {
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -3353,6 +3369,9 @@ static board_t board_detect(void) {
     if (s_has_tdc5) return BOARD_LILYGO_TDISPLAY_C5;
     if (s_has_disp && flash_physical_mb() == 16) return BOARD_POLTERGEIST;   // SSD1306 on 0/1, 16 MB, no gauge on 5/4
     if (s_has_dongle) return BOARD_T_DONGLE_C5;
+#endif
+#if CONFIG_IDF_TARGET_ESP32
+    if (s_has_cyd) return BOARD_CYD;
 #endif
     return BOARD_NONE;
 }
@@ -3495,7 +3514,7 @@ static void lcd_fill(lcd_status_t *st) {
 }
 #endif
 
-#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C5
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32
 // What the StickS3's screen shows, a few times a second while it is lit.
 static void stick_fill(stick_status_t *st) {
     const char *m = role_name(s_role);
@@ -3576,6 +3595,9 @@ static void board_init(void) {
         else if (picked == BOARD_POLTERGEIST) s_has_disp = display_probe(POLT_SDA, POLT_SCL);
         else if (picked == BOARD_T_DONGLE_C5) s_has_dongle = dongle_probe(true);
 #endif
+#if CONFIG_IDF_TARGET_ESP32
+        if (picked == BOARD_CYD) s_has_cyd = cyd_probe(true);
+#endif
 #if CONFIG_IDF_TARGET_ESP32C6
         if (picked == BOARD_GHOSTBOARD) s_is_ghost = true;
         else if (picked == BOARD_WS_C6_LCD147) s_has_ws = lcd_probe_waveshare(true);
@@ -3623,6 +3645,9 @@ static void board_init(void) {
     // Last: nothing above answered. The T-Dongle-C5 shares the others' clock pin with its select lines swapped.
     if (!s_gauge_i2c && !s_has_disp && !s_has_mini && !s_has_lcd && !s_has_ws5 && !s_has_tdc5)
         s_has_dongle = dongle_probe(false);
+#endif
+#if CONFIG_IDF_TARGET_ESP32
+    s_has_cyd = cyd_probe(false);
 #endif
     }
     s_board = picked != BOARD_NONE ? picked : board_detect();
@@ -3702,6 +3727,17 @@ static void board_init(void) {
         }
     }
 #endif
+#if CONFIG_IDF_TARGET_ESP32
+    if (s_board == BOARD_CYD) {
+        cyd_start(FW_VERSION, stick_fill);   // also keeps its RGB LED and speaker amp off
+        nvs_handle_t h;   // no ring to load it: the screen takes the saved stealth setting itself
+        uint8_t v;
+        if (nvs_open("iosesp", NVS_READONLY, &h) == ESP_OK) {
+            if (nvs_get_u8(h, "ledstealth", &v) == ESP_OK) { s_led_stealth = v != 0; cyd_set_stealth(s_led_stealth); }
+            nvs_close(h);
+        }
+    }
+#endif
 #if CONFIG_IDF_TARGET_ESP32S3
     if (s_board == BOARD_WS_S3_TOUCH35) {
         battery_read();   // a LiPo on its AXP2101, if one is connected
@@ -3724,6 +3760,7 @@ static void cmd_screen(void) {
     if (lcd_running()) { send_line("screen %s color (no mirror)", lcd_size()); return; }
     if (stick_running()) { send_line("screen %s color (no mirror)  ·  `stick` for its settings", stick_size()); return; }
     if (dongle_running()) { send_line("screen %s color (no mirror)  ·  `display` for its settings", dongle_size()); return; }
+    if (cyd_running()) { send_line("screen %s color (no mirror)  ·  `display` for its settings", cyd_size()); return; }
     if (!display_running()) { send_line("no screen on this board"); return; }
     display_dump(screen_line);
 }
@@ -3796,8 +3833,8 @@ static void cmd_help(void) {
         send_line("  led bright N  ring brightness 0-100  ·  led stealth on|off  keeps the ring dark");
     }
     if (s_cp_caps[0]) send_line("  coproc        second radio  ·  coproc mode btc|wifi|off  (Bluetooth Classic, Wi-Fi 2.4 GHz)");
-    if (dongle_running())
-        send_line("  display       screen: display timeout <s> | bright 10-100 | flip | wake");
+    if (dongle_running() || cyd_running())
+        send_line("  display       screen: display timeout <s> | bright 10-100 | flip | wake%s", cyd_running() ? " | invert" : "");
     if (stick_running())
         send_line("  stick         screen: stick timeout <s> | bright 10-100 | lowbatt <mV>|off | flip | wake");
     send_line("  reboot        restart the board");
@@ -3816,8 +3853,8 @@ static void cmd_info(void) {
               ci.revision / 100, ci.revision % 100, s_name);
     if (s_has_batt)
         send_line("board %s  ·  LED ring %d px  ·  battery %d%% (%d mV)%s%s", BOARDS[s_board].name, s_led_n,
-                  s_batt_pct, s_batt_mv, lcd_running() || stick_running() || dongle_running() ? "  ·  screen " : "",
-                  stick_running() ? stick_size() : dongle_running() ? dongle_size() : lcd_size());
+                  s_batt_pct, s_batt_mv, lcd_running() || stick_running() || dongle_running() || cyd_running() ? "  ·  screen " : "",
+                  stick_running() ? stick_size() : dongle_running() ? dongle_size() : cyd_running() ? cyd_size() : lcd_size());
     else if (s_board || s_led_n)
         send_line("board %s  ·  LED ring %d px%s%s%s", BOARDS[s_board].name, s_led_n, display_running() ? "  ·  screen 128x32" : "",
                   lcd_running() ? "  ·  screen " : "", lcd_size());
@@ -4094,7 +4131,7 @@ static void exec_command(char *p) {
     else if (!strcmp(word, "lcd"))      cmd_lcd(rest);
     else if (!strcmp(word, "screen"))   cmd_screen();
     else if (!strcmp(word, "stick"))    stick_command(rest, send_line);
-    else if (!strcmp(word, "display"))  dongle_command(rest, send_line);
+    else if (!strcmp(word, "display"))  { if (cyd_running()) cyd_command(rest, send_line); else dongle_command(rest, send_line); }
     else if (!strcmp(word, "coproc"))   cmd_coproc(rest);
     else if (!strcmp(word, "csi"))      cmd_csi(rest);
     else if (!strcmp(word, "sd"))       cmd_sd(rest, s_cmd_src, true);
@@ -5260,14 +5297,14 @@ static void ext_build(void) {
 #endif
     bool screen = s_board == BOARD_KOKO_V8 || s_board == BOARD_MINI_V3 || s_board == BOARD_AWOK_DUAL_C5 ||
                   s_board == BOARD_POLTERGEIST || s_board == BOARD_WS_C6_LCD147 || s_board == BOARD_WS_C5_LCD147 ||
-                  s_board == BOARD_WS_S3_TOUCH35 || IS_STICK_BOARD(s_board) || s_board == BOARD_T_DONGLE_C5;
+                  s_board == BOARD_WS_S3_TOUCH35 || IS_STICK_BOARD(s_board) || s_board == BOARD_T_DONGLE_C5 || s_board == BOARD_CYD;
     uint8_t *b = s_ext + 2;
     memset(b, 0, 6);
     s_ext[0] = EXT_UUID16 & 0xFF; s_ext[1] = EXT_UUID16 >> 8;
     b[0] = (s_ext_frame & 1) | ((s_link_end & 3) << 1) | (screen ? 0x08 : 0) | (cp << 4);
     if (!s_ext_frame) {
         int pct = s_has_batt ? s_batt_pct : -1;
-        b[1] = IS_STICK_BOARD(s_board) || s_board == BOARD_T_DONGLE_C5 ? 0 : (uint8_t)s_board;   // a number the app doesn't know yet: generic
+        b[1] = IS_STICK_BOARD(s_board) || s_board == BOARD_T_DONGLE_C5 || s_board == BOARD_CYD ? 0 : (uint8_t)s_board;   // a number the app doesn't know yet: generic
         b[2] = pct < 0 ? 0xFF : (uint8_t)(pct > 100 ? 100 : pct);
         b[3] = bits & 0xFF; b[4] = (bits >> 8) & 0xFF; b[5] = (bits >> 16) & 0xFF;
     } else {
